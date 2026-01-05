@@ -1,66 +1,67 @@
 // src/data/users.js
+const crypto = require("crypto");
 
-// Статичні користувачі (імітація БД)
-let users = [
-  { id: 1, username: 'admin', email: 'admin@example.com', password: 'admin123', role: 'admin' },
-  { id: 2, username: 'user1', email: 'user1@example.com', password: 'user123', role: 'user' },
-  { id: 3, username: 'user2', email: 'user2@example.com', password: 'user123', role: 'user' }
-];
+const users = [];
 
-let nextId = 4;
-
-// "Фейкова" база токенів: token -> userId
-const tokens = new Map();
-
-/** Допоміжні */
-function publicUser(u) {
-  const { password, ...safe } = u;
-  return safe;
+/**
+ * Генерація простого токена
+ */
+function generateToken() {
+  return crypto.randomBytes(24).toString("hex");
 }
 
-/** CRUD / Auth helpers */
-function getAll() {
-  return users.map(publicUser);
+/**
+ * Реєстрація користувача
+ */
+function register({ username, email, password }) {
+  if (!username || !email || !password) {
+    throw new Error("username, email and password are required");
+  }
+
+  const exists = users.find(
+    (u) => u.email === email || u.username === username
+  );
+
+  if (exists) {
+    return null;
+  }
+
+  const user = {
+    id: crypto.randomUUID(),
+    username,
+    email,
+    password, // ❗ для лабораторної ок, у реалі — хешують
+    token: generateToken(),
+  };
+
+  users.push(user);
+  return user;
 }
 
-function findById(id) {
-  const u = users.find(x => x.id === Number(id));
-  return u ? publicUser(u) : null;
+/**
+ * Логін
+ */
+function login({ email, password }) {
+  const user = users.find(
+    (u) => u.email === email && u.password === password
+  );
+
+  if (!user) return null;
+
+  // новий токен при кожному логіні
+  user.token = generateToken();
+  return user;
 }
 
-function findByEmail(email) {
-  return users.find(u => u.email === email);
-}
-
-function create({ username, email, password, role = 'user' }) {
-  const newUser = { id: nextId++, username, email, password, role };
-  users.push(newUser);
-  return publicUser(newUser);
-}
-
-function validatePassword(user, password) {
-  return user.password === password;
-}
-
-function issueToken(userId) {
-  // простий токен (для навчального проєкту)
-  const token = `token-${userId}-${Date.now()}`;
-  tokens.set(token, userId);
-  return token;
-}
-
-function verifyToken(token) {
-  const userId = tokens.get(token);
-  if (!userId) return null;
-  return users.find(u => u.id === userId) || null;
+/**
+ * Пошук користувача по токену
+ */
+function findByToken(token) {
+  return users.find((u) => u.token === token) || null;
 }
 
 module.exports = {
-  getAll,
-  findById,
-  findByEmail,
-  create,
-  validatePassword,
-  issueToken,
-  verifyToken
+  register,
+  login,
+  findByToken,
 };

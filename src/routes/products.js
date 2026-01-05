@@ -2,15 +2,20 @@
 
 const express = require('express');
 const Products = require('../data/products');
-const { authRequired } = require('./auth');
+const authRequired = require('./auth').authRequired;
+
+
+const {
+  validateRequest,
+  productValidation,
+  sanitizeInput,
+  preventNoSQLInjection,
+} = require('../middleware/validationMiddleware');
 
 const router = express.Router();
 
 /**
  * GET /api/products
- * filters: category, inStock, search
- * sort: price_asc | price_desc | newest | oldest
- * pagination: page, limit
  */
 router.get('/', (req, res) => {
   const result = Products.getAll(req.query);
@@ -23,11 +28,7 @@ router.get('/', (req, res) => {
  */
 router.get('/user/my-products', authRequired, (req, res) => {
   const data = Products.getByUser(req.user.id);
-  res.json({
-    success: true,
-    count: data.length,
-    data
-  });
+  res.json({ success: true, count: data.length, data });
 });
 
 /**
@@ -35,40 +36,42 @@ router.get('/user/my-products', authRequired, (req, res) => {
  */
 router.get('/:id', (req, res) => {
   const item = Products.findById(req.params.id);
-  if (!item) {
-    return res.status(404).json({ error: 'Product not found' });
-  }
+  if (!item) return res.status(404).json({ error: 'Product not found' });
   res.json(item);
 });
 
 /**
  * POST /api/products
- * protected
+ * protected + validation + sanitization
  */
-router.post('/', authRequired, (req, res) => {
-  const { name, price, category } = req.body || {};
-
-  if (!name || price === undefined || !category) {
-    return res.status(400).json({
-      error: 'name, price, category are required'
-    });
+router.post(
+  '/',
+  authRequired,
+  sanitizeInput,
+  preventNoSQLInjection,
+  validateRequest(productValidation),
+  (req, res) => {
+    const created = Products.create(req.body, req.user);
+    res.status(201).json(created);
   }
-
-  const created = Products.create(req.body, req.user);
-  res.status(201).json(created);
-});
+);
 
 /**
  * PUT /api/products/:id
- * protected
+ * protected + validation + sanitization
  */
-router.put('/:id', authRequired, (req, res) => {
-  const updated = Products.update(req.params.id, req.body || {});
-  if (!updated) {
-    return res.status(404).json({ error: 'Product not found' });
+router.put(
+  '/:id',
+  authRequired,
+  sanitizeInput,
+  preventNoSQLInjection,
+  validateRequest(productValidation),
+  (req, res) => {
+    const updated = Products.update(req.params.id, req.body || {});
+    if (!updated) return res.status(404).json({ error: 'Product not found' });
+    res.json(updated);
   }
-  res.json(updated);
-});
+);
 
 /**
  * DELETE /api/products/:id
@@ -76,9 +79,7 @@ router.put('/:id', authRequired, (req, res) => {
  */
 router.delete('/:id', authRequired, (req, res) => {
   const ok = Products.remove(req.params.id);
-  if (!ok) {
-    return res.status(404).json({ error: 'Product not found' });
-  }
+  if (!ok) return res.status(404).json({ error: 'Product not found' });
   res.json({ success: true });
 });
 

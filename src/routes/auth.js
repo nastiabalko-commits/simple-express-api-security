@@ -1,82 +1,65 @@
 // src/routes/auth.js
-const express = require('express');
-const Users = require('../data/users');
+const express = require("express");
+const Users = require("../data/users");
+const { validateAuthBody } = require("../middleware/validationMiddleware");
 
 const router = express.Router();
 
-// Middleware: витягнути користувача по Bearer токену
+/**
+ * Middleware: requires Bearer token
+ */
 function authRequired(req, res, next) {
-  const header = req.headers.authorization || '';
-  const [type, token] = header.split(' ');
+  const header = req.headers.authorization || "";
+  const [type, token] = header.split(" ");
 
-  if (type !== 'Bearer' || !token) {
-    return res.status(401).json({ error: 'No token. Use Authorization: Bearer <token>' });
+  if (type !== "Bearer" || !token) {
+    return res
+      .status(401)
+      .json({ error: "No token. Use Authorization: Bearer <token>" });
   }
 
-  const user = Users.verifyToken(token);
-  if (!user) return res.status(401).json({ error: 'Invalid token' });
+  // шукаємо користувача по токену
+  if (typeof Users.findByToken !== "function") {
+    return res.status(500).json({
+      error: "Users.findByToken is not implemented in src/data/users.js",
+    });
+  }
+
+  const user = Users.findByToken(token);
+
+  if (!user) {
+    return res.status(401).json({ error: "Invalid token" });
+  }
 
   req.user = user;
   next();
 }
 
-function adminOnly(req, res, next) {
-  if (req.user?.role !== 'admin') {
-    return res.status(403).json({ error: 'Admin only' });
-  }
-  next();
-}
-
-// POST /api/auth/register
-router.post('/register', (req, res) => {
-  const { username, email, password } = req.body || {};
-
-  if (!username || !email || !password) {
-    return res.status(400).json({ error: 'username, email, password are required' });
-  }
-
-  const existing = Users.findByEmail(email);
-  if (existing) {
-    return res.status(409).json({ error: 'Email already exists' });
-  }
-
-  const created = Users.create({ username, email, password, role: 'user' });
-  const token = Users.issueToken(created.id);
-
-  res.status(201).json({ user: created, token });
-});
-
-// POST /api/auth/login
-router.post('/login', (req, res) => {
-  const { email, password } = req.body || {};
-
-  if (!email || !password) {
-    return res.status(400).json({ error: 'email and password are required' });
-  }
-
-  const user = Users.findByEmail(email);
-  if (!user) return res.status(401).json({ error: 'Invalid credentials' });
-
-  const ok = Users.validatePassword(user, password);
-  if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
-
-  const token = Users.issueToken(user.id);
-  res.json({
-    user: { id: user.id, username: user.username, email: user.email, role: user.role },
-    token
+/**
+ * POST /api/auth/register
+ */
+router.post("/register", validateAuthBody, (req, res) => {
+  const user = Users.register(req.body);
+  return res.status(201).json({
+    success: true,
+    token: user.token,
   });
 });
 
-// GET /api/auth/profile (потрібен токен)
-router.get('/profile', authRequired, (req, res) => {
-  const u = req.user;
-  res.json({ id: u.id, username: u.username, email: u.email, role: u.role });
+/**
+ * POST /api/auth/login
+ */
+router.post("/login", validateAuthBody, (req, res) => {
+  const user = Users.login(req.body);
+  if (!user) {
+    return res.status(401).json({ error: "Invalid credentials" });
+  }
+  return res.json({
+    success: true,
+    token: user.token,
+  });
 });
 
-// GET /api/auth/users (тільки admin)
-router.get('/users', authRequired, adminOnly, (req, res) => {
-  res.json({ users: Users.getAll() });
-});
-
+// ✅ важливо: експортуємо router, і додаємо middleware як властивість
+router.authRequired = authRequired;
 module.exports = router;
-module.exports.authRequired = authRequired; // стане в пригоді для products
